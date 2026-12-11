@@ -91,6 +91,53 @@ shared_dependency_builds_in_one_configuration_test = analysistest.make(
     },
 )
 
+def _defaults_yield_to_a_lower_root_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+
+    # The root at macOS 13 is below both packages' defaulted 15 but not below
+    # their floors (10.13, 13): both build at 13, SwiftProtobuf once though
+    # two paths reach it.
+    asserts.equals(env, [
+        "isomer_actual.min-os-13.0.txt",
+        "protobuf_actual.min-os-13.0.txt",
+        "visor_root.min-os-13.0.txt",
+    ], _probe_basenames(target))
+
+    return analysistest.end(env)
+
+defaults_yield_to_a_lower_root_test = analysistest.make(
+    _defaults_yield_to_a_lower_root_test_impl,
+    config_settings = {
+        _APPLE_PLATFORM_TYPE_OPTION: "macos",
+        _MACOS_MINIMUM_OS_OPTION: "13.0",
+        _MINIMUM_OS_VERSION_OPTION: "13.0",
+    },
+)
+
+def _defaults_hold_under_a_root_at_them_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+
+    # A root at the app's minimum (15) keeps the defaults: one target at
+    # one deployment target, as the weak-definition hazard needs.
+    asserts.equals(env, [
+        "isomer_actual.min-os-15.0.txt",
+        "protobuf_actual.min-os-15.0.txt",
+        "visor_root.min-os-15.0.txt",
+    ], _probe_basenames(target))
+
+    return analysistest.end(env)
+
+defaults_hold_under_a_root_at_them_test = analysistest.make(
+    _defaults_hold_under_a_root_at_them_test_impl,
+    config_settings = {
+        _APPLE_PLATFORM_TYPE_OPTION: "macos",
+        _MACOS_MINIMUM_OS_OPTION: "15.0",
+        _MINIMUM_OS_VERSION_OPTION: "15.0",
+    },
+)
+
 def transitive_floor_test_suite(name):
     """Defines the transitive floor analysis test suite.
 
@@ -109,11 +156,21 @@ def transitive_floor_test_suite(name):
         name = "{}_test_2".format(name),
         target_under_test = ":two_importers",
     )
+    defaults_yield_to_a_lower_root_test(
+        name = "{}_test_3".format(name),
+        target_under_test = ":visor_root",
+    )
+    defaults_hold_under_a_root_at_them_test(
+        name = "{}_test_4".format(name),
+        target_under_test = ":visor_root",
+    )
     native.test_suite(
         name = name,
         tests = [
             ":{}_test_0".format(name),
             ":{}_test_1".format(name),
             ":{}_test_2".format(name),
+            ":{}_test_3".format(name),
+            ":{}_test_4".format(name),
         ],
     )

@@ -49,14 +49,16 @@ def _transition_outputs(settings, attr):
             platform_type,
         ))
 
-    import_error = _import_error(
+    resolved = _resolve_minimum_os(
         target_name = getattr(attr, "name", "<unknown>"),
         platform_type = platform_type,
         importer_minimum_os = settings[minimum_os_config.option],
-        imported_minimum_os = minimum_os,
+        minimum_os = minimum_os,
+        floor = getattr(attr, attr_name + "_floor", ""),
     )
-    if import_error:
-        fail(import_error)
+    if resolved.error:
+        fail(resolved.error)
+    minimum_os = resolved.minimum_os
 
     outputs[minimum_os_config.option] = minimum_os
 
@@ -64,6 +66,39 @@ def _transition_outputs(settings, attr):
     outputs[_MINIMUM_OS_VERSION_OPTION] = minimum_os
 
     return outputs
+
+def _resolve_minimum_os(target_name, platform_type, importer_minimum_os, minimum_os, floor):
+    """Picks the minimum OS a package target builds at under its importer.
+
+    `minimum_os` is the package's effective minimum and `floor` what its and
+    its dependencies' declarations require (empty when they're the same). The
+    rest, when the effective minimum is higher, comes from a default for
+    undeclared platforms (`swift_deps.configure_default_minimum_os` or the
+    SDK minimum), which yields to an importer configured lower, e.g. a root
+    target at the build's --macos_minimum_os. A declared requirement doesn't:
+    an importer below the floor is an error, as before.
+
+    Args:
+        target_name: The wrapper target's name, for the error.
+        platform_type: The Apple platform type, for the error.
+        importer_minimum_os: The importer's configured minimum, or `None`.
+        minimum_os: The package's effective minimum.
+        floor: The package's declared floor, or `""`.
+
+    Returns:
+        A `struct` with `minimum_os` and `error` (a `string` or `None`).
+    """
+    importer_minimum_os = _version_string(importer_minimum_os)
+    floor = floor or minimum_os
+    error = _import_error(
+        target_name = target_name,
+        platform_type = platform_type,
+        importer_minimum_os = importer_minimum_os,
+        imported_minimum_os = floor,
+    )
+    if not error and importer_minimum_os and _version_tuple(importer_minimum_os) < _version_tuple(minimum_os):
+        minimum_os = importer_minimum_os
+    return struct(minimum_os = minimum_os, error = error)
 
 def _version_string(value):
     return str(value) if value else value
@@ -171,17 +206,32 @@ _minimum_os_attrs = {
     "ios_minimum_os": attr.string(
         doc = "The package minimum deployment target for iOS.",
     ),
+    "ios_minimum_os_floor": attr.string(
+        doc = "What the package's declarations require for iOS, when below `ios_minimum_os`.",
+    ),
     "macos_minimum_os": attr.string(
         doc = "The package minimum deployment target for macOS.",
+    ),
+    "macos_minimum_os_floor": attr.string(
+        doc = "What the package's declarations require for macOS, when below `macos_minimum_os`.",
     ),
     "tvos_minimum_os": attr.string(
         doc = "The package minimum deployment target for tvOS.",
     ),
+    "tvos_minimum_os_floor": attr.string(
+        doc = "What the package's declarations require for tvOS, when below `tvos_minimum_os`.",
+    ),
     "visionos_minimum_os": attr.string(
         doc = "The package minimum deployment target for visionOS.",
     ),
+    "visionos_minimum_os_floor": attr.string(
+        doc = "What the package's declarations require for visionOS, when below `visionos_minimum_os`.",
+    ),
     "watchos_minimum_os": attr.string(
         doc = "The package minimum deployment target for watchOS.",
+    ),
+    "watchos_minimum_os_floor": attr.string(
+        doc = "What the package's declarations require for watchOS, when below `watchos_minimum_os`.",
     ),
     "_allowlist_function_transition": attr.label(
         default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
@@ -245,5 +295,6 @@ def spm_minimum_os_test(apple_platform = None, **kwargs):
 
 minimum_os_transition = struct(
     import_error = _import_error,
+    resolve_minimum_os = _resolve_minimum_os,
     transition_outputs = _transition_outputs,
 )

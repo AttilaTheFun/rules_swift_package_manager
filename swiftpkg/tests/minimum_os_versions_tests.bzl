@@ -545,6 +545,71 @@ def _effective_defaults_test(ctx):
 
 effective_defaults_test = unittest.make(_effective_defaults_test)
 
+def _for_targets_derives_declared_floors_test(ctx):
+    env = unittest.begin(ctx)
+
+    # Visor's shape: a package declaring macOS 13 imports SwiftProtobuf,
+    # which declares no macOS, under a default of 15. The effective versions
+    # take the default (the importer is raised to it, as SwiftPM does); the
+    # floors keep what the declarations alone require.
+    defaults = {"macos": "15.0"}
+    protobuf = minimum_os_versions.new_exported(minimum_os_versions.for_targets(
+        struct(
+            name = "swift-shared",
+            dependencies = [],
+            platforms = [],
+            products = [struct(name = "Shared", targets = ["Shared"])],
+            targets = [_target("Shared")],
+        ),
+        defaults = defaults,
+    ))
+    asserts.equals(env, "15.0", protobuf["products"]["Shared"]["macos"])
+    asserts.equals(env, "10.13", protobuf["floor_products"]["Shared"]["macos"])
+
+    importer = minimum_os_versions.for_targets(
+        struct(
+            name = "Isomer",
+            dependencies = [_SHARED],
+            platforms = [_macos("13.0")],
+            products = [struct(name = "Isomer", targets = ["Isomer"])],
+            targets = [_target("Isomer", [_product_dep("Shared", "swift-shared")])],
+        ),
+        {"swift-shared": protobuf},
+        defaults = defaults,
+    )
+    asserts.equals(env, "15.0", importer.targets["Isomer"]["macos"])
+    asserts.equals(env, "13.0", importer.floor.targets["Isomer"]["macos"])
+
+    # The wrapper gets a floor attribute only where it's below the effective
+    # version.
+    attrs = minimum_os_versions.transition_attrs(
+        importer.targets["Isomer"],
+        importer.floor.targets["Isomer"],
+    )
+    asserts.equals(env, "15.0", attrs["macos_minimum_os"])
+    asserts.equals(env, "13.0", attrs["macos_minimum_os_floor"])
+    asserts.false(env, "ios_minimum_os_floor" in attrs)
+
+    # Without defaults the floors are the effective versions, and no floor
+    # attributes are written (unchanged BUILD files).
+    plain = minimum_os_versions.for_targets(struct(
+        name = "Isomer",
+        dependencies = [],
+        platforms = [_macos("13.0")],
+        products = [],
+        targets = [_target("Isomer")],
+    ))
+    asserts.equals(env, plain.targets, plain.floor.targets)
+    asserts.equals(
+        env,
+        [],
+        [k for k in minimum_os_versions.transition_attrs(plain.targets["Isomer"], plain.floor.targets["Isomer"]) if k.endswith("_floor")],
+    )
+
+    return unittest.end(env)
+
+for_targets_derives_declared_floors_test = unittest.make(_for_targets_derives_declared_floors_test)
+
 def minimum_os_versions_test_suite():
     return unittest.suite(
         "minimum_os_versions_tests",
@@ -567,5 +632,6 @@ def minimum_os_versions_test_suite():
         by_platform_uses_default_for_undeclared_platforms_test,
         for_targets_shares_one_default_across_importers_test,
         validate_defaults_test,
+        for_targets_derives_declared_floors_test,
         effective_defaults_test,
     )

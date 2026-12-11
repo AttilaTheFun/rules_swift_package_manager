@@ -171,6 +171,56 @@ minimum_os_probe(
     ],
 )
 
+# Visor's shape: a root imports SwiftProtobuf (no macOS declared, so a
+# default of 15 with SwiftPM's 10.13 floor) both directly and through Isomer
+# (declares macOS 13, raised to 15 by the default, floor 13). Manual: the
+# analysis tests set the root's minimum.
+minimum_os_probe(
+    name = "protobuf_actual",
+    tags = ["manual"],
+)
+
+spm_minimum_os_target(
+    name = "protobuf_wrapped",
+    apple_platform = True,
+    ios_minimum_os = "12.0",
+    macos_minimum_os = "15.0",
+    macos_minimum_os_floor = "10.13",
+    tags = ["manual"],
+    tvos_minimum_os = "12.0",
+    visionos_minimum_os = "1.0",
+    watchos_minimum_os = "4.0",
+    deps = [":protobuf_actual"],
+)
+
+minimum_os_probe(
+    name = "isomer_actual",
+    tags = ["manual"],
+    deps = [":protobuf_wrapped"],
+)
+
+spm_minimum_os_target(
+    name = "isomer_wrapped",
+    apple_platform = True,
+    ios_minimum_os = "12.0",
+    macos_minimum_os = "15.0",
+    macos_minimum_os_floor = "13.0",
+    tags = ["manual"],
+    tvos_minimum_os = "12.0",
+    visionos_minimum_os = "1.0",
+    watchos_minimum_os = "4.0",
+    deps = [":isomer_actual"],
+)
+
+minimum_os_probe(
+    name = "visor_root",
+    tags = ["manual"],
+    deps = [
+        ":isomer_wrapped",
+        ":protobuf_wrapped",
+    ],
+)
+
 # The same importer/imported shape without pinning `apple_platform`, so the
 # macro's select decides. The importer's iOS 13 floor is below the imported
 # package's iOS 15, which fails on Apple; off Apple the floors are ignored.
